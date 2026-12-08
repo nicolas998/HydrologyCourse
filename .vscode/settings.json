@@ -1,0 +1,19 @@
+{
+    // Python interpreter for scripts, the terminal and Jupyter notebooks
+    "python.defaultInterpreterPath": "C:\\Users\\nicol\\Projects\\Playground\\venv\\Scripts\\python.exe",
+    "python.terminal.activateEnvironment": true,
+    "python.terminal.activateEnvInCurrentTerminal": true,
+
+    // Notebooks: run with the notebook's own folder as the working directory
+    "jupyter.notebookFileRoot": "${fileDirname}",
+
+    // Let the venv's Activate.ps1 run in this workspace's PowerShell terminals
+    // (the machine's default execution policy would block it otherwise)
+    "terminal.integrated.profiles.windows": {
+        "PowerShell (venv)": {
+            "source": "PowerShell",
+            "args": ["-ExecutionPolicy", "Bypass"]
+        }
+    },
+    "terminal.integrated.defaultProfile.windows": "PowerShell (venv)"
+}

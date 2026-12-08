@@ -1,0 +1,8 @@
+# Tools to run the apps locally and build the static site.
+# The apps themselves run in the browser on the packages bundled with shinylive
+# (shinylive 0.8.13 -> Shiny 1.9.0, pandas 2.2.3, numpy 2.0.2, matplotlib 3.8.4).
+shiny==1.9.0
+shinylive==0.8.13
+pandas
+numpy
+matplotlib
