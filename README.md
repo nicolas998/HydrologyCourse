@@ -1,13 +1,23 @@
 # Hydrology Course: interactive apps
 
-A collection of [Shiny for Python](https://shiny.posit.co/py/) apps for the
-hydrology course. Each app runs entirely in the student's browser with
-[shinylive](https://shiny.posit.co/py/docs/shinylive.html) (Python compiled to
-WebAssembly), so the site is static files on GitHub Pages with no server to run.
+## ▶ Open the apps: **https://nicolas998.github.io/HydrologyCourse/**
 
-| # | App | What students do |
-|---|-----|------------------|
-| 1 | [Long-term water balance](apps/01-long-term-water-balance/) | Pick a USGS gauge on a map, get its watershed (downloadable GeoJSON), streamflow, rainfall and meteorology; choose a PET method and Budyko or min-max actual ET; compare Q = A (P − E) with the observed mean flow. |
+The apps run in your web browser. You don't need to install anything. Just click a link.
+
+| # | App | What you do |
+|---|-----|-------------|
+| 1 | **[Long-term water balance](https://nicolas998.github.io/HydrologyCourse/01-long-term-water-balance/)** | Pick a USGS gauge on a map, get its watershed (downloadable GeoJSON), streamflow, rainfall and meteorology; choose a PET method and Budyko or min-max actual ET; compare Q = A (P − E) with the observed mean flow. |
+
+The first time you open an app it takes a few seconds to start, because the browser downloads Python. After that it opens faster.
+
+---
+
+## For instructors and developers
+
+The apps are written with [Shiny for Python](https://shiny.posit.co/py/) and run in
+the browser through [shinylive](https://shiny.posit.co/py/docs/shinylive.html)
+(Python compiled to WebAssembly). The site is just static files on GitHub Pages,
+so there is no server to run.
 
 ## Repository layout
 
@@ -46,8 +56,8 @@ and packages (a few tens of MB), so it takes a few seconds; later visits are cac
 
 1. Create a GitHub repository and push this folder to its `main` branch.
 2. In the repository: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-3. Every push to `main` rebuilds the site. It is served at
-   `https://<user>.github.io/<repository>/`, and app 1 at `.../01-long-term-water-balance/`.
+3. Every push to `main` rebuilds the site at https://nicolas998.github.io/HydrologyCourse/
+   (watch progress in the **Actions** tab).
 
 ## Adding the next app
 
