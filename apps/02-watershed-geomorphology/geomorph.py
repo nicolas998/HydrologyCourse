@@ -281,3 +281,87 @@ def main_stem(net):
     named = ms[ms["gnis_name"] != ""].groupby("gnis_name")["lengthkm"].sum()
     return {"x": x, "z": z, "length": float(ms["lengthkm"].sum()),
             "name": named.idxmax() if len(named) else ""}  # name covering most length
+
+
+# ---------------------------------------------------------------------------
+# Time of concentration
+# ---------------------------------------------------------------------------
+# Units: A in km², L (main channel length) in km, S (main channel slope,
+# drop / length) in m/m, Hm (mean basin elevation above the outlet) in m.
+# Every equation returns Tc in hours. Forms follow the compilation of
+# Silveira (2005, RBRH 10(1)), except Giandotti (original form with Hm) and
+# Bransby-Williams (Australian Rainfall & Runoff form, converted to hours).
+
+TC_GROUPS = {
+    "LS": "length and slope",
+    "A": "area and slope",
+    "ALS": "area, length and slope / relief",
+    "cover": "+ land cover (CN or C)",
+    "free": "user-defined",
+}
+
+
+def _scs_storage_mm(cn):
+    return 25400 / cn - 254
+
+
+TC_EQUATIONS = [
+    # key, name, formula (hours), developed for, group, function(p)
+    ("kirpich", "Kirpich (1940)", "0.0663 L^0.77 S^-0.385",
+     "Small agricultural watersheds in Tennessee (< 0.5 km²)", "LS",
+     lambda p: 0.0663 * p["L"] ** 0.77 * p["S"] ** -0.385),
+    ("scs", "SCS lag (1972)", "0.057 (1000/CN − 9)^0.7 L^0.8 S^-0.5",
+     "Rural watersheds up to about 8 km²; Tc = lag / 0.6", "cover",
+     lambda p: 0.057 * (1000 / p["CN"] - 9) ** 0.7 * p["L"] ** 0.8 * p["S"] ** -0.5),
+    ("bransby", "Bransby-Williams (1922)", "0.243 L A^-0.1 S^-0.2",
+     "Rural catchments; widely used in Australia and the UK", "ALS",
+     lambda p: 14.6 / 60 * p["L"] * p["A"] ** -0.1 * p["S"] ** -0.2),
+    ("giandotti", "Giandotti (1934)", "(4 √A + 1.5 L) / (0.8 √Hm)",
+     "Italian mountain basins, about 170 to 70,000 km²", "ALS",
+     lambda p: (4 * p["A"] ** 0.5 + 1.5 * p["L"]) / (0.8 * p["Hm"] ** 0.5)),
+    ("faa", "FAA (1970)", "0.37 (1.1 − C) L^0.5 S^-0.333",
+     "Overland flow on airfields and small urban surfaces", "cover",
+     lambda p: 0.37 * (1.1 - p["C"]) * p["L"] ** 0.5 * p["S"] ** -0.333),
+    ("simas", "Simas-Hawkins (1996)", "0.322 A^0.594 L^-0.594 S^-0.150 S_SCS^0.313",
+     "Small US watersheds; S_SCS = 25400/CN − 254 (mm)", "cover",
+     lambda p: (0.322 * p["A"] ** 0.594 * p["L"] ** -0.594 * p["S"] ** -0.150
+                * _scs_storage_mm(p["CN"]) ** 0.313)),
+    ("ventura", "Ventura", "0.127 √(A / S)",
+     "Italian basins; uses only area and slope", "A",
+     lambda p: 0.127 * (p["A"] / p["S"]) ** 0.5),
+    ("pasini", "Pasini (1914)", "0.107 (A L)^(1/3) S^-0.5",
+     "Italian rural basins", "ALS",
+     lambda p: 0.107 * (p["A"] * p["L"]) ** (1 / 3) * p["S"] ** -0.5),
+    ("johnstone", "Johnstone & Cross (1949)", "0.462 L^0.5 S^-0.25",
+     "Basins of 65 to 4,200 km² in Ohio (Scioto and Sandusky rivers)", "LS",
+     lambda p: 0.462 * p["L"] ** 0.5 * p["S"] ** -0.25),
+    ("carter", "Carter (1961)", "0.0977 L^0.6 S^-0.3",
+     "Partly urbanised basins under 21 km² near Washington, DC", "LS",
+     lambda p: 0.0977 * p["L"] ** 0.6 * p["S"] ** -0.3),
+    ("chow", "Ven te Chow (1962)", "0.160 L^0.64 S^-0.32",
+     "Small rural watersheds in the US (0.01 to 18.5 km²)", "LS",
+     lambda p: 0.160 * p["L"] ** 0.64 * p["S"] ** -0.32),
+    ("corps", "Corps of Engineers", "0.191 L^0.76 S^-0.19",
+     "US Army Corps of Engineers; rural basins", "LS",
+     lambda p: 0.191 * p["L"] ** 0.76 * p["S"] ** -0.19),
+    ("dooge", "Dooge (1956)", "0.365 A^0.41 S^-0.17",
+     "Rural basins in Ireland, 140 to 930 km²", "A",
+     lambda p: 0.365 * p["A"] ** 0.41 * p["S"] ** -0.17),
+]
+
+
+def concentration_times(A, L, S, Hm, CN, C, c_free, a_free):
+    """Tc (hours) from every equation, plus the user's Tc = c A^a."""
+    p = {"A": A, "L": L, "S": S, "Hm": Hm, "CN": CN, "C": C}
+    rows = []
+    for key, name, formula, origin, group, fn in TC_EQUATIONS:
+        try:
+            tc = float(fn(p))
+        except (ZeroDivisionError, ValueError, OverflowError):
+            tc = float("nan")
+        rows.append((key, name, formula, origin, group, tc))
+    rows.append(("free", "Your equation", f"{c_free:g} A^{a_free:g}",
+                 "Defined by you", "free", float(c_free * A ** a_free)))
+    df = pd.DataFrame(rows, columns=["key", "name", "formula", "origin", "group", "tc_h"])
+    df.loc[~np.isfinite(df["tc_h"]) | (df["tc_h"] <= 0), "tc_h"] = np.nan
+    return df

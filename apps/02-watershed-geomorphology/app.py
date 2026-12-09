@@ -3,7 +3,8 @@ App 2 - Watershed geomorphology
 
 Pick a USGS gauge (watersheds up to 5,000 km2) and explore the form of its
 watershed: Strahler stream order and Horton's laws, relief and slope, the
-hypsometric curve and the width function, computed from the NHDPlus stream
+hypsometric curve, the width function and the time of concentration (13
+empirical equations plus one of your own), computed from the NHDPlus stream
 network and USGS 3DEP elevation.
 
 Runs entirely in the browser with shinylive; also runs with `shiny run app.py`.
@@ -37,6 +38,8 @@ plt.rcParams.update({
 })
 ORDER_CMAP = colormaps["Blues"]
 DIST_CMAP = colormaps["viridis_r"]
+TC_COLORS = {"LS": "#1f77b4", "A": "#2ca02c", "ALS": "#9467bd", "cover": "#ff7f0e",
+             "free": "#d62728"}
 
 
 def order_color(order, max_order):
@@ -82,6 +85,17 @@ sidebar = ui.sidebar(
                      "100": "100 m", "200": "200 m"}),
     step(3, "Width function"),
     ui.input_slider("wf_bins", "Number of distance bins", 10, 80, 30, step=5, ticks=False),
+    step(4, "Concentration time"),
+    ui.input_slider("cn", "Curve number CN (SCS lag, Simas-Hawkins)", 30, 98, 70, ticks=False),
+    ui.input_slider("runoff_c", "Runoff coefficient C (FAA)", 0.05, 0.95, 0.3, step=0.05,
+                    ticks=False),
+    ui.tags.label("Your equation: Tc [h] = c · A^α  (A in km²)", class_="form-label small"),
+    ui.layout_columns(
+        ui.input_numeric("free_c", "c", 0.3, min=0, step=0.05),
+        ui.input_numeric("free_a", "α", 0.5, step=0.05),
+        col_widths=(6, 6),
+        gap="0.5rem",
+    ),
     width=320,
     open="always",
 )
@@ -105,6 +119,7 @@ app_ui = ui.page_sidebar(
         ui.nav_panel("Relief & slope", ui.output_ui("relief_tab"), value="relief"),
         ui.nav_panel("Hypsometric curve", ui.output_ui("hypso_tab"), value="hypso"),
         ui.nav_panel("Width function", ui.output_ui("width_tab"), value="width"),
+        ui.nav_panel("Concentration time", ui.output_ui("tc_tab"), value="tc"),
         id="tabs",
     ),
     ui.head_content(
@@ -910,6 +925,107 @@ def server(input, output, session):
         ax.tick_params(labelsize=7)
         ax.grid(False)
         return fig
+
+    # ---- tab 6: concentration time ----------------------------------------------------
+
+    @reactive.calc
+    def tc_inputs():
+        m, ms = summary(), stem()
+        L = ms["length"]
+        S = max((ms["z"][-1] - ms["z"][0]) / (L * 1000), 1e-4)
+        return {"A": m["area"], "L": L, "S": S, "Hm": max(m["zmean"] - m["zmin"], 1.0),
+                "z0": ms["z"][0], "z1": ms["z"][-1], "name": ms["name"]}
+
+    @reactive.calc
+    def tc():
+        p = tc_inputs()
+        c_free = input.free_c() if input.free_c() is not None else 0.0
+        a_free = input.free_a() if input.free_a() is not None else 0.0
+        return gm.concentration_times(p["A"], p["L"], p["S"], p["Hm"], input.cn(),
+                                      input.runoff_c(), c_free, a_free)
+
+    def fmt_tc(h):
+        if not np.isfinite(h):
+            return "–"
+        return f"{h * 60:.0f} min" if h < 1 else f"{h:.1f} h"
+
+    @render.ui
+    def tc_tab():
+        if (msg := tab_placeholder()) is not None:
+            return msg
+        p, df = tc_inputs(), tc()
+        emp = df[df["key"] != "free"]["tc_h"].dropna()
+        free = df.loc[df["key"] == "free", "tc_h"].iloc[0]
+        lo, hi = emp.min(), emp.max()
+        return ui.TagList(
+            ui.layout_columns(
+                ui.value_box("Median of the equations", fmt_tc(emp.median()),
+                             f"{len(emp)} empirical equations"),
+                ui.value_box("Spread", f"{fmt_tc(lo)} – {fmt_tc(hi)}",
+                             f"the largest is {hi / lo:.1f} × the smallest"),
+                ui.value_box("Your equation", fmt_tc(free),
+                             f"Tc = {input.free_c()} · A^{input.free_a()}"),
+                fill=False,
+            ),
+            ui.div(
+                ui.tags.b("Inputs: "),
+                f"area A = {p['A']:,.1f} km² · main channel length L = {p['L']:.1f} km "
+                f"({p['name'] or 'main stem'}) · channel slope S = ({p['z1']:,.0f} − "
+                f"{p['z0']:,.0f} m) / L = {p['S']:.4f} m/m · mean elevation above the outlet "
+                f"Hm = {p['Hm']:,.0f} m · CN = {input.cn()} · C = {input.runoff_c():.2f}",
+                class_="small text-muted mb-2",
+            ),
+            ui.card(ui.card_header("Time of concentration by equation"),
+                    ui.output_plot("tc_plot", height="440px"), full_screen=True),
+            ui.card(ui.card_header("Equations (Tc in hours; A in km², L in km, S in m/m, "
+                                   "Hm in m)"),
+                    ui.output_data_frame("tc_table")),
+            concept(
+                ui.tags.b("The time of concentration "), "Tc is the time water needs to "
+                "travel from the hydraulically most distant point of the watershed to the "
+                "outlet. It sets how long a storm must last for the whole watershed to "
+                "contribute to runoff at the outlet, and it is the storm duration used in the "
+                "rational method. All these equations are ",
+                ui.tags.b("empirical"), ": each was fitted to a particular set of watersheds "
+                "(see “Developed for”), and they disagree, sometimes by a factor of 5 or more. "
+                "Equations that use only L and S ignore the size and shape of the watershed; "
+                "those with CN or C make Tc longer for rougher, more permeable land. "
+                "Try changing CN or C, and compare a small and a large watershed.",
+            ),
+        )
+
+    @render.plot
+    def tc_plot():
+        df = tc().dropna(subset=["tc_h"]).sort_values("tc_h")
+        emp = df[df["key"] != "free"]["tc_h"]
+        fig, ax = plt.subplots()
+        y = np.arange(len(df))
+        ax.barh(y, df["tc_h"], color=[TC_COLORS[g] for g in df["group"]], alpha=0.85)
+        for yi, v in zip(y, df["tc_h"]):
+            ax.text(v, yi, f" {v:.1f} h", va="center", fontsize=8)
+        ax.axvline(emp.median(), color="k", ls="--", lw=1)
+        ax.text(emp.median(), len(df) - 0.4, " median", fontsize=8, va="bottom")
+        ax.set_yticks(y, df["name"], fontsize=8)
+        ax.set_xlabel("time of concentration Tc (hours)")
+        ax.set_xlim(0, df["tc_h"].max() * 1.18)
+        ax.set_ylim(-0.6, len(df) + 0.2)
+        ax.grid(axis="y", visible=False)
+        from matplotlib.patches import Patch
+        ax.legend(handles=[Patch(color=c, alpha=0.85, label=gm.TC_GROUPS[g])
+                           for g, c in TC_COLORS.items() if g in set(df["group"])],
+                  title="uses", fontsize=7, title_fontsize=8, loc="lower right")
+        return fig
+
+    @render.data_frame
+    def tc_table():
+        df = tc()
+        return render.DataGrid(pd.DataFrame({
+            "Equation": df["name"],
+            "Tc (h)": df["tc_h"].round(2),
+            "Tc (min)": (df["tc_h"] * 60).round(0),
+            "Formula, Tc in hours": df["formula"],
+            "Developed for": df["origin"],
+        }), width="100%", height=None)
 
 
 app = App(app_ui, server)
