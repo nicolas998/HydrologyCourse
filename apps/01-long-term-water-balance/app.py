@@ -268,7 +268,7 @@ def server(input, output, session):
     @reactive.effect
     @reactive.event(input.map_gauge_click)
     def _pick_from_map():
-        selected_site.set(input.map_gauge_click())
+        select(input.map_gauge_click())
 
     @reactive.effect
     @reactive.event(input.site_go)
@@ -278,7 +278,17 @@ def server(input, output, session):
             ui.notification_show("A USGS gauge number has 8 to 15 digits, e.g. 02249500.",
                                  type="warning")
             return
-        selected_site.set(s)
+        select(s)
+
+    def select(site_no):
+        """Select a gauge; picking the current one again retries a failed load."""
+        with reactive.isolate():
+            same = site_no == selected_site()
+        if not same:
+            selected_site.set(site_no)
+        elif site_task.status() in ("error", "cancelled"):
+            data_task.cancel()
+            restart(site_task, site_no)
 
     @reactive.effect
     @reactive.event(selected_site)
@@ -403,6 +413,13 @@ def server(input, output, session):
         if site_task.status() == "running":
             return ui.div(ui.span(class_="spinner-border spinner-border-sm me-2"),
                           f"Loading gauge {selected_site()}…", class_="text-primary")
+        if site_task.status() == "error":
+            return ui.div(
+                ui.p(ui.tags.b(f"Could not load gauge {selected_site()}."),
+                     f" {site_task.error.get()}"),
+                ui.p("Click the gauge again or choose another one.", class_="mb-0"),
+                class_="alert alert-danger small",
+            )
         if s is None:
             return ui.p("Click a gauge (blue dot) on the map to select it.", class_="text-muted")
         i = s["info"]

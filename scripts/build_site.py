@@ -25,7 +25,7 @@ def app_description(app_py):
     doc = ast.get_docstring(ast.parse(app_py.read_text(encoding="utf-8"))) or ""
     parts = [p.strip() for p in doc.split("\n\n") if p.strip()]
     title = parts[0].splitlines()[0] if parts else app_py.parent.name
-    title = title.split(" - ", 1)[-1]
+    title = title.split(" - ", 1)[-1].rstrip(".")
     summary = " ".join(parts[1].split()) if len(parts) > 1 else ""
     return title, summary
 

@@ -41,7 +41,7 @@ US_STATES = {
     "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada",
     "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York",
     "NC": "North Carolina", "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma",
-    "OR": "Oregon", "PA": "Pennsylvania", "PR": "Puerto Rico", "RI": "Rhode Island",
+    "OR": "Oregon", "PA": "Pennsylvania", "RI": "Rhode Island",
     "SC": "South Carolina", "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas",
     "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington",
     "WV": "West Virginia", "WI": "Wisconsin", "WY": "Wyoming",
@@ -76,28 +76,65 @@ class DataError(Exception):
 # HTTP
 # ---------------------------------------------------------------------------
 
-async def fetch_text(url, params=None, timeout=120):
-    """GET a URL and return the body as text; raises on HTTP errors."""
+RETRIES = 2  # extra attempts after a network error or a 5xx/429 answer
+RETRY_WAIT_S = 2
+
+
+class _Retryable(Exception):
+    pass
+
+
+async def fetch_bytes(url, params=None, timeout=120):
+    """GET a URL and return the body as bytes.
+
+    Network errors and server-side errors (5xx, 429) are retried a couple of
+    times, because the USGS services occasionally fail for a moment. Other HTTP
+    errors (e.g. 404 = no such item) raise DataError straight away.
+    """
     if params:
         url = f"{url}?{urllib.parse.urlencode(params)}"
+    where = url.split("?")[0]
 
-    if IN_BROWSER:
-        from pyodide.http import pyfetch
+    async def once():
+        if IN_BROWSER:
+            from pyodide.http import pyfetch
 
-        resp = await pyfetch(url)
-        if not resp.ok:
-            raise DataError(f"HTTP {resp.status} from {url.split('?')[0]}")
-        return await resp.string()
+            try:
+                resp = await pyfetch(url)
+            except Exception as e:  # network failure, CORS, ...
+                raise _Retryable(f"network error from {where}: {e}") from e
+            if resp.status >= 500 or resp.status == 429:
+                raise _Retryable(f"HTTP {resp.status} from {where}")
+            if not resp.ok:
+                raise DataError(f"HTTP {resp.status} from {where}")
+            return await resp.bytes()
 
-    def _get():
-        req = urllib.request.Request(url, headers={"User-Agent": "hydrology-course-app"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.read().decode("utf-8")
+        def _get():
+            req = urllib.request.Request(url, headers={"User-Agent": "hydrology-course-app"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
 
-    try:
-        return await asyncio.to_thread(_get)
-    except urllib.error.HTTPError as e:
-        raise DataError(f"HTTP {e.code} from {url.split('?')[0]}") from e
+        try:
+            return await asyncio.to_thread(_get)
+        except urllib.error.HTTPError as e:
+            if e.code >= 500 or e.code == 429:
+                raise _Retryable(f"HTTP {e.code} from {where}") from e
+            raise DataError(f"HTTP {e.code} from {where}") from e
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            raise _Retryable(f"network error from {where}: {e}") from e
+
+    for attempt in range(RETRIES + 1):
+        try:
+            return await once()
+        except _Retryable as e:
+            if attempt == RETRIES:
+                raise DataError(f"{e} (tried {RETRIES + 1} times)") from e
+            await asyncio.sleep(RETRY_WAIT_S * (attempt + 1))
+
+
+async def fetch_text(url, params=None, timeout=120):
+    """GET a URL and return the body as text (see fetch_bytes)."""
+    return (await fetch_bytes(url, params, timeout)).decode("utf-8")
 
 
 def _read_rdb(text):

@@ -7,6 +7,7 @@ The apps run in your web browser. You don't need to install anything. Just click
 | # | App | What you do |
 |---|-----|-------------|
 | 1 | **[Long-term water balance](https://nicolas998.github.io/HydrologyCourse/01-long-term-water-balance/)** | Pick a USGS gauge on a map, get its watershed (downloadable GeoJSON), streamflow, rainfall and meteorology; choose a PET method and Budyko or min-max actual ET; compare Q = A (P − E) with the observed mean flow. |
+| 2 | **[Watershed geomorphology](https://nicolas998.github.io/HydrologyCourse/02-watershed-geomorphology/)** | Pick a USGS gauge (watersheds up to 5,000 km²), load its stream network and terrain, and explore Strahler order and Horton's laws, slope and relief, the hypsometric curve and the width function. |
 
 The first time you open an app it takes a few seconds to start, because the browser downloads Python. After that it opens faster.
 
@@ -28,6 +29,11 @@ apps/
     hydro_data.py   USGS NWIS, NLDI and NASA POWER downloads (async; work in the browser)
     et_methods.py   PET methods, Budyko, min-max, Q = A (P - E)
     map.js          Leaflet map; talks to Python through Shiny messages
+  02-watershed-geomorphology/
+    app.py          Shiny app (UI + server)
+    hydro_data.py   USGS NWIS, NLDI, NHDPlus (GeoServer) and 3DEP elevation downloads
+    geomorph.py     Strahler/Horton, slope, hypsometry, width function, contours
+    map.js          Leaflet map with stream-network and contour layers
 scripts/build_site.py   exports every app into _site/ and writes the landing page
 .github/workflows/deploy.yml   builds and publishes _site/ to GitHub Pages
 ```
@@ -82,6 +88,11 @@ the code runs in the browser:
   (`api.waterdata.usgs.gov`); if the legacy endpoints are retired, update
   `hydro_data.py`.
 - **Watershed boundary:** USGS NLDI basin service (NHDPlus V2), WGS84.
+- **Stream network (app 2):** NHDPlus V2 flowlines upstream of the gauge (NLDI
+  navigation) with their value-added attributes (Strahler order, length, slope,
+  elevations, topology) from the USGS GeoServer `wmadata:nhdflowline_network` layer.
+- **Elevation (app 2):** USGS 3DEP dynamic elevation service; if it is slow
+  (more than 20 s) the app uses AWS Terrain Tiles, which in the US are built from 3DEP.
 - **Rainfall and meteorology:** NASA POWER daily point data (MERRA-2 and
   satellite based, about 0.5°), taken at the watershed centroid or at the gauge.
   For large watersheds a single point is a coarse estimate of basin rainfall.
